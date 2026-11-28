@@ -5,11 +5,13 @@ import { query } from '../db';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { getBookCoverUrl, getBookCoverUrlByCoverId, fetchOpenLibraryCoverId } from '../utils/bookCovers';
 import { startAutoCategorize } from '../utils/categorize';
+import { multerErrorResponse } from '../middleware/errorHandler';
 
 const router = express.Router();
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
+  limits: { fileSize: MAX_UPLOAD_BYTES },
 });
 
 // Apply authentication to all routes
@@ -204,6 +206,17 @@ router.post('/goodreads', upload.single('file'), async (req: AuthRequest, res) =
     console.error('Error importing Goodreads data:', error);
     res.status(500).json({ error: 'Failed to import Goodreads data' });
   }
+});
+
+// Multer rejects bad uploads in middleware, before the route's try/catch;
+// turn those into JSON (413 for oversize, 400 otherwise). Other errors fall
+// through to the app-wide handler.
+router.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof multer.MulterError && !res.headersSent) {
+    const { status, error } = multerErrorResponse(err, MAX_UPLOAD_BYTES);
+    return res.status(status).json({ error });
+  }
+  next(err);
 });
 
 export default router;

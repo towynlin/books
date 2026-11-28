@@ -9,6 +9,7 @@ import bookRoutes from './routes/books';
 import importRoutes from './routes/import';
 import authRoutes from './routes/auth';
 import searchRoutes from './routes/search';
+import { errorHandler, apiNotFound } from './middleware/errorHandler';
 
 dotenv.config({ quiet: true });
 
@@ -101,6 +102,11 @@ if (process.env.NODE_ENV === 'production') {
     res.sendFile(path.join(__dirname, '../public/index.html'));
   });
 }
+
+// Unmatched API routes get JSON 404s; every unhandled error gets a JSON body
+// (never Express's default HTML page with a stack trace). Must be last.
+app.use('/api', apiNotFound);
+app.use(errorHandler);
 
 // Start server
 app.listen(port, '0.0.0.0', () => {
