@@ -16,20 +16,36 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # Deploy only code that is on main in this repository:
+    # - workflow_run: the `branches` filter above matches the triggering
+    #   run's branch *name*, so a fork's PR from its own branch called
+    #   "main" would also match. Require a push to this repo's main.
+    # - workflow_dispatch: the Run workflow button can target any branch.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     concurrency: deploy-group    # optional: ensure only one action runs at a time
     env:
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - uses: actions/checkout@v6
+      # Build exactly the commit that passed Tests. Without a ref, a
+      # workflow_run checkout gets main's newest commit, which may be a
+      # later, untested push.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
       - name: Login to Docker Hardened Images registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: dhi.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Login to Fly.io registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: registry.fly.io
           username: x
@@ -38,7 +54,7 @@ jobs:
         run: |
           docker build -t "registry.fly.io/books-tracker:$DEPLOY_SHA" .
           docker push "registry.fly.io/books-tracker:$DEPLOY_SHA"
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
       - run: flyctl deploy --image "registry.fly.io/books-tracker:$DEPLOY_SHA"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
