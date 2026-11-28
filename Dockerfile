@@ -33,6 +33,7 @@ RUN npm ci
 COPY backend/src ./src
 COPY backend/schema.sql ./
 COPY backend/init-db.js ./
+COPY backend/migrations ./migrations
 
 # Build backend TypeScript
 RUN npm run build
@@ -63,6 +64,7 @@ COPY backend/package*.json ./
 COPY --from=backend-builder /app/backend/dist ./dist
 COPY --from=backend-builder /app/backend/schema.sql ./
 COPY --from=backend-builder /app/backend/init-db.js ./
+COPY --from=backend-builder /app/backend/migrations ./migrations
 
 # Copy frontend build artifacts to public directory
 COPY --from=frontend-builder /app/frontend/dist ./public
