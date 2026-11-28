@@ -17,10 +17,35 @@ const RETRY_DELAY_MS = 5000;
 
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
-// Migrations up to and including this version were applied by hand before
-// the runner existed. An existing database without a schema_migrations
-// table is assumed to be at this version (and checked, see below).
-const BASELINE_VERSION = '004';
+// Migrations 001–004 were applied by hand before this runner existed — and
+// not necessarily all of them (production turned out to be missing 003).
+// The first time the runner meets an existing database without a
+// schema_migrations table, it inspects each one's footprint: present →
+// recorded as applied; absent → left pending and applied normally below;
+// partially present → refuse, since neither recording nor re-running it is
+// safe. Footprints list every column/table the migration creates.
+const LEGACY_FOOTPRINTS = {
+  '001': [
+    ['users', 'is_initial_user'],
+    ['books', 'user_id'],
+    ['invitation_tokens', null],
+  ],
+  // 002 is a data-only cleanup with no footprint. It is idempotent, so it is
+  // simply left pending and (re)run.
+  '002': null,
+  '003': [
+    'description',
+    'description_source',
+    'description_url',
+    'description_fetched_at',
+    'wikipedia_url',
+    'wikipedia_reception',
+    'wikipedia_fetched_at',
+    'nyt_reviews',
+    'nyt_fetched_at',
+  ].map((column) => ['books', column]),
+  '004': [['webauthn_challenges', null]],
+};
 
 // Arbitrary constant: serializes concurrent runs (e.g. two deploys).
 const ADVISORY_LOCK_KEY = 4815162342;
@@ -36,22 +61,18 @@ function listMigrations() {
     .map((file) => ({ version: file.split('_')[0], file }));
 }
 
+// Both lookups resolve names through search_path, exactly like the
+// unqualified names in schema.sql and the migrations do.
 async function tableExists(client, table) {
-  const result = await client.query(
-    `SELECT EXISTS (
-       SELECT FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_name = $1
-     )`,
-    [table]
-  );
+  const result = await client.query('SELECT to_regclass($1) IS NOT NULL AS exists', [table]);
   return result.rows[0].exists;
 }
 
 async function columnExists(client, table, column) {
   const result = await client.query(
     `SELECT EXISTS (
-       SELECT FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2
+       SELECT FROM pg_attribute
+       WHERE attrelid = to_regclass($1) AND attname = $2 AND attnum > 0 AND NOT attisdropped
      )`,
     [table, column]
   );
@@ -93,38 +114,55 @@ async function createFreshSchema(client, migrations) {
   console.log(`Database initialized (${migrations.length} migrations marked as applied).`);
 }
 
+/** 'applied' | 'missing' | { partial: [present items], missing: [absent items] } */
+async function footprintStatus(client, footprint) {
+  const present = [];
+  const absent = [];
+  for (const [table, column] of footprint) {
+    const label = column ? `${table}.${column}` : table;
+    const exists = column
+      ? await columnExists(client, table, column)
+      : await tableExists(client, table);
+    (exists ? present : absent).push(label);
+  }
+  if (absent.length === 0) return 'applied';
+  if (present.length === 0) return 'missing';
+  return { present, absent };
+}
+
 /**
  * First run of the migration runner against an existing database: record
- * the hand-applied migrations up to BASELINE_VERSION. Refuses (rather than
- * guessing) if the database looks older than that.
+ * which legacy (hand-applied) migrations are actually present. The rest
+ * stay pending and are applied by applyPendingMigrations.
  */
 async function baselineExistingDatabase(client, migrations) {
-  // 004 (webauthn_challenges) was also created idempotently by older
-  // versions of this script, so ensure it the same way
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS webauthn_challenges (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      scope TEXT NOT NULL,
-      challenge TEXT NOT NULL,
-      expires_at TIMESTAMPTZ NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_scope_challenge ON webauthn_challenges(scope, challenge);
-    CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires_at ON webauthn_challenges(expires_at);
-  `);
+  const recorded = [];
+  const pending = [];
 
-  // 003 is the latest earlier migration with a checkable footprint
-  if (!(await columnExists(client, 'books', 'nyt_fetched_at'))) {
-    throw new MigrationError(
-      `Existing database predates migration 003 (books.nyt_fetched_at is missing). ` +
-        `Apply migrations up to ${BASELINE_VERSION} by hand, then re-run.`
-    );
+  for (const migration of migrations) {
+    if (!(migration.version in LEGACY_FOOTPRINTS)) continue;
+    const footprint = LEGACY_FOOTPRINTS[migration.version];
+    const status = footprint ? await footprintStatus(client, footprint) : 'missing';
+
+    if (status === 'applied') {
+      recorded.push(migration);
+    } else if (status === 'missing') {
+      pending.push(migration.file);
+    } else {
+      throw new MigrationError(
+        `Migration ${migration.file} looks partially applied ` +
+          `(present: ${status.present.join(', ')}; missing: ${status.absent.join(', ')}). ` +
+          `Fix the schema by hand, then re-run.`
+      );
+    }
   }
 
-  const baseline = migrations.filter((m) => m.version <= BASELINE_VERSION);
   await client.query(CREATE_MIGRATIONS_TABLE);
-  await recordMigrations(client, baseline);
-  console.log(`Recorded hand-applied migrations up to ${BASELINE_VERSION} as baseline.`);
+  await recordMigrations(client, recorded);
+  console.log(
+    `Baseline: found ${recorded.map((m) => m.version).join(', ') || 'none'} already applied` +
+      (pending.length ? `; will apply ${pending.join(', ')}.` : '.')
+  );
 }
 
 async function applyPendingMigrations(client, migrations) {
