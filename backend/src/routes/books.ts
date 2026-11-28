@@ -4,6 +4,7 @@ import { query, getClient } from '../db';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { getBookCoverUrl, getBookCoverUrlByCoverId, fetchOpenLibraryCoverId } from '../utils/bookCovers';
 import { enrichBook } from '../utils/enrichment';
+import { startAutoCategorize, getAutoCategorizeStatus } from '../utils/categorize';
 
 const router = express.Router();
 
@@ -96,6 +97,31 @@ router.get('/', async (req: AuthRequest, res) => {
   }
 });
 
+// GET /api/books/auto-categorize - Status of the fiction/nonfiction guesser
+// (registered before /:id so the path isn't treated as a book id)
+router.get('/auto-categorize', async (req: AuthRequest, res) => {
+  try {
+    res.json(await getAutoCategorizeStatus(req.user!.userId));
+  } catch (error) {
+    console.error('Error reading auto-categorize status:', error);
+    res.status(500).json({ error: 'Failed to read auto-categorize status' });
+  }
+});
+
+// POST /api/books/auto-categorize - Start guessing fiction/nonfiction for all
+// uncategorized books that haven't been looked up yet. Runs in the
+// background; poll GET for progress. No-op if a run is already going.
+router.post('/auto-categorize', async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.userId;
+    startAutoCategorize(userId);
+    res.status(202).json(await getAutoCategorizeStatus(userId));
+  } catch (error) {
+    console.error('Error starting auto-categorize:', error);
+    res.status(500).json({ error: 'Failed to start auto-categorize' });
+  }
+});
+
 // GET /api/books/:id - Get single book
 router.get('/:id', async (req: AuthRequest, res) => {
   try {
@@ -122,8 +148,8 @@ router.post('/', async (req: AuthRequest, res) => {
     const result = await query(
       `INSERT INTO books (
         user_id, title, author, status, category, isbn, isbn13, cover_url,
-        date_started, date_finished, my_rating, notes, next_up_order
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        date_started, date_finished, my_rating, notes, next_up_order, category_source
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *`,
       [
         userId,
@@ -139,8 +165,14 @@ router.post('/', async (req: AuthRequest, res) => {
         data.myRating || null,
         data.notes || null,
         data.nextUpOrder || null,
+        data.category ? 'user' : null,
       ]
     );
+
+    // Guess fiction/nonfiction in the background when not chosen
+    if (!data.category) {
+      startAutoCategorize(userId);
+    }
 
     // Fetch synopsis and reviews in the background; the detail page also
     // triggers enrichment lazily, so failures here are non-fatal
@@ -207,6 +239,9 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     if (data.category !== undefined) {
       setClauses.push(`category = $${paramIndex++}`);
       params.push(data.category);
+      // A manual choice (including clearing) is the user's, not a guess
+      setClauses.push(`category_source = $${paramIndex++}`);
+      params.push(data.category ? 'user' : null);
     }
     if (data.isbn !== undefined) {
       setClauses.push(`isbn = $${paramIndex++}`);

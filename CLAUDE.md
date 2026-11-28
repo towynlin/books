@@ -50,10 +50,11 @@ Passkeys (WebAuthn via `@simplewebauthn/server`) are the only primary credential
 
 ### Database schema and migrations
 
-- `backend/schema.sql` is the **complete schema for fresh installs**; `init-db.js` applies it only when the `books` table doesn't exist (it runs as the Fly.io `release_command` on every deploy).
-- `backend/migrations/*.sql` are numbered, hand-applied migrations for **existing** databases. There is no migration runner.
-- **When changing the schema, update `schema.sql` AND add a new numbered file in `migrations/`.**
+- `backend/schema.sql` is the **complete schema for fresh installs**; `backend/migrations/NNN_*.sql` are numbered migrations for **existing** databases.
+- `init-db.js` is the migration runner (`npm run init-db`; the Fly.io `release_command` on every deploy). Fresh database → applies `schema.sql` and records every migration as applied. Existing database → applies migrations not yet in the `schema_migrations` table, in order, each in its own transaction; a failure rolls that migration back and aborts the deploy. On its first run against a database from before the runner existed, it records 001–004 as a baseline (they were hand-applied).
+- **When changing the schema, update `schema.sql` AND add the next numbered file in `migrations/`.** Never edit a migration that has shipped; add a new one. Don't put `BEGIN`/`COMMIT` in migration files (the runner wraps each one), and avoid statements that can't run in a transaction (e.g. `CREATE INDEX CONCURRENTLY`). Migrations run before the new code starts but while the old code is still serving, so keep them backward-compatible (add columns, don't rename/drop in the same deploy).
 - Enrichment caching convention (columns on `books`): a non-null `*_fetched_at` with a NULL value column means "looked it up, nothing found — don't retry"; transient errors leave the timestamp NULL so it retries later. `src/utils/enrichment.ts` implements this for Open Library descriptions, Wikipedia reception excerpts, and NYT reviews (each source fails independently).
+- **Auto-categorization** (`src/utils/categorize.ts`) uses the same convention via `category_fetched_at`: a background in-process job per user guesses fiction/nonfiction from Open Library Dewey/LC classifications and subjects (supermajority votes; poetry/drama and conflicts stay uncategorized). It is started by book creation, Goodreads import, and `POST /api/books/auto-categorize`. `category_source` is `'user'` or `'auto'`; automatic runs only ever fill NULL categories.
 
 ### snake_case / camelCase boundary
 

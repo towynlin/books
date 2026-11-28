@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { booksAPI } from '../lib/api';
 import { BookStatus, BookCategory, CreateBookInput } from '../types/book';
@@ -30,6 +31,8 @@ export function useCreateBook() {
     mutationFn: (data: CreateBookInput) => booksAPI.createBook(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['books'] });
+      // The server starts guessing the category for uncategorized new books
+      queryClient.invalidateQueries({ queryKey: ['autoCategorize'] });
     },
   });
 }
@@ -100,4 +103,40 @@ export function useRemoveFromNextUp() {
       queryClient.invalidateQueries({ queryKey: ['books'] });
     },
   });
+}
+
+/**
+ * Fiction/nonfiction guesser status. Polls while a run is in progress and
+ * refreshes book lists as guesses land, so cards move out of the
+ * Uncategorized section live.
+ */
+export function useAutoCategorize() {
+  const queryClient = useQueryClient();
+
+  const status = useQuery({
+    queryKey: ['autoCategorize'],
+    queryFn: () => booksAPI.getAutoCategorizeStatus(),
+    refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
+  });
+
+  const start = useMutation({
+    mutationFn: () => booksAPI.startAutoCategorize(),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['autoCategorize'], data);
+    },
+  });
+
+  const run = status.data?.lastRun;
+  const progressKey = run
+    ? `${run.startedAt}:${run.fiction}:${run.nonfiction}:${run.undetermined}:${run.finishedAt ?? ''}`
+    : null;
+  const previousKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (previousKey.current !== null && progressKey !== previousKey.current) {
+      queryClient.invalidateQueries({ queryKey: ['books'] });
+    }
+    previousKey.current = progressKey;
+  }, [progressKey, queryClient]);
+
+  return { status: status.data, start };
 }

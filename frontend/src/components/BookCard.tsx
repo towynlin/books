@@ -53,8 +53,12 @@ export function BookCard({ book, onClick }: BookCardProps) {
 
           {/* Category badge */}
           {book.category && (
-            <span className={`inline-block mt-2 px-2 py-1 rounded-full text-xs font-semibold ${categoryBadgeColor}`}>
+            <span
+              className={`inline-block mt-2 px-2 py-1 rounded-full text-xs font-semibold ${categoryBadgeColor}`}
+              title={book.categorySource === 'auto' ? 'Guessed from Open Library — confirm or change it in the menu' : undefined}
+            >
               {book.category}
+              {book.categorySource === 'auto' && <span className="font-normal opacity-70"> · guessed</span>}
             </span>
           )}
 

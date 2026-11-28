@@ -4,6 +4,7 @@ import { parse } from 'csv-parse';
 import { query } from '../db';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { getBookCoverUrl, getBookCoverUrlByCoverId, fetchOpenLibraryCoverId } from '../utils/bookCovers';
+import { startAutoCategorize } from '../utils/categorize';
 
 const router = express.Router();
 const upload = multer({
@@ -159,7 +160,7 @@ router.post('/goodreads', upload.single('file'), async (req: AuthRequest, res) =
             isbn13,
             coverUrl,
             mapStatus(row['Exclusive Shelf']),
-            null, // category - User will categorize manually or use auto-guesser
+            null, // category - guessed afterwards by startAutoCategorize
             null, // dateStarted - User fills in manually
             parseDate(row['Date Read']),
             myRating && myRating > 0 ? myRating : null,
@@ -186,6 +187,11 @@ router.post('/goodreads', upload.single('file'), async (req: AuthRequest, res) =
           error: error instanceof Error ? error.message : 'Unknown error'
         });
       }
+    }
+
+    // Guess fiction/nonfiction for the new books in the background
+    if (imported.length > 0) {
+      startAutoCategorize(userId);
     }
 
     res.json({

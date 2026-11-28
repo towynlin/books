@@ -46,6 +46,8 @@ CREATE TABLE books (
   -- Reading status and categorization
   status book_status NOT NULL,
   category book_category,
+  category_source TEXT CHECK (category_source IN ('user', 'auto')),
+  category_fetched_at TIMESTAMPTZ,   -- auto-categorize lookup (NULL category = couldn't tell)
 
   -- Reading dates
   date_started TIMESTAMPTZ,

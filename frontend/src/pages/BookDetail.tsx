@@ -206,6 +206,9 @@ function BookDetailContent({ book }: { book: Book }) {
                   }`}
                 >
                   {book.category}
+                  {book.categorySource === 'auto' && (
+                    <span className="font-normal opacity-70" title="Guessed from Open Library"> · guessed</span>
+                  )}
                 </span>
               )}
             </div>

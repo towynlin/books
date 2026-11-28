@@ -140,20 +140,21 @@ export function BookActionsMenu({
           <div className="my-1 border-t border-soft-peach" />
 
           {/* Category options */}
-          {book.category !== 'fiction' && (
+          {/* Category options (an automatic guess can be confirmed) */}
+          {(book.category !== 'fiction' || book.categorySource === 'auto') && (
             <button
               onClick={(e) => handleSetCategory(e, 'fiction')}
               className="w-full px-4 py-2 text-left text-sm text-charcoal hover:bg-soft-peach/30"
             >
-              Mark as Fiction
+              {book.category === 'fiction' ? 'Confirm Fiction' : 'Mark as Fiction'}
             </button>
           )}
-          {book.category !== 'nonfiction' && (
+          {(book.category !== 'nonfiction' || book.categorySource === 'auto') && (
             <button
               onClick={(e) => handleSetCategory(e, 'nonfiction')}
               className="w-full px-4 py-2 text-left text-sm text-charcoal hover:bg-soft-peach/30"
             >
-              Mark as Nonfiction
+              {book.category === 'nonfiction' ? 'Confirm Nonfiction' : 'Mark as Nonfiction'}
             </button>
           )}
 
