@@ -21,6 +21,8 @@ export interface Book {
   coverUrl: string | null;
   status: BookStatus;
   category: BookCategory | null;
+  categorySource: 'user' | 'auto' | null;
+  categoryFetchedAt: string | null;
   dateStarted: string | null;
   dateFinished: string | null;
   dateAdded: string;
@@ -42,6 +44,20 @@ export interface Book {
   wikipediaFetchedAt: string | null;
   nytReviews: NytReview[] | null;
   nytFetchedAt: string | null;
+}
+
+export interface AutoCategorizeStatus {
+  running: boolean;
+  /** Uncategorized books (all statuses) not yet looked up */
+  pending: number;
+  lastRun: {
+    startedAt: string;
+    finishedAt: string | null;
+    fiction: number;
+    nonfiction: number;
+    undetermined: number;
+    failed: number;
+  } | null;
 }
 
 export interface CreateBookInput {

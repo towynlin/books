@@ -1,4 +1,4 @@
-import { Book, BookStatus, BookCategory, CreateBookInput } from '../types/book';
+import { Book, BookStatus, BookCategory, CreateBookInput, AutoCategorizeStatus } from '../types/book';
 import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
@@ -155,6 +155,17 @@ export const booksAPI = {
     return fetchAPI<Book>(`/api/books/${id}/enrich`, {
       method: 'POST',
     });
+  },
+
+  // Fiction/nonfiction guesser: start a background run / read its progress
+  startAutoCategorize: async (): Promise<AutoCategorizeStatus> => {
+    return fetchAPI<AutoCategorizeStatus>('/api/books/auto-categorize', {
+      method: 'POST',
+    });
+  },
+
+  getAutoCategorizeStatus: async (): Promise<AutoCategorizeStatus> => {
+    return fetchAPI<AutoCategorizeStatus>('/api/books/auto-categorize');
   },
 
   // Populate cover URLs for books missing them

@@ -54,6 +54,7 @@ Passkeys (WebAuthn via `@simplewebauthn/server`) are the only primary credential
 - `backend/migrations/*.sql` are numbered, hand-applied migrations for **existing** databases. There is no migration runner.
 - **When changing the schema, update `schema.sql` AND add a new numbered file in `migrations/`.**
 - Enrichment caching convention (columns on `books`): a non-null `*_fetched_at` with a NULL value column means "looked it up, nothing found — don't retry"; transient errors leave the timestamp NULL so it retries later. `src/utils/enrichment.ts` implements this for Open Library descriptions, Wikipedia reception excerpts, and NYT reviews (each source fails independently).
+- **Auto-categorization** (`src/utils/categorize.ts`) uses the same convention via `category_fetched_at`: a background in-process job per user guesses fiction/nonfiction from Open Library Dewey/LC classifications and subjects (supermajority votes; poetry/drama and conflicts stay uncategorized). It is started by book creation, Goodreads import, and `POST /api/books/auto-categorize`. `category_source` is `'user'` or `'auto'`; automatic runs only ever fill NULL categories.
 
 ### snake_case / camelCase boundary
 

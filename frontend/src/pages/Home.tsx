@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useBooks } from '../hooks/useBooks';
+import { useBooks, useAutoCategorize } from '../hooks/useBooks';
 import { BookCard } from '../components/BookCard';
 import { DraggableBookList } from '../components/DraggableBookList';
 import { BookSearchBar } from '../components/BookSearchBar';
@@ -335,6 +335,7 @@ export function Home() {
                       title="Uncategorized"
                       count={categorySections.uncategorized.length}
                       muted
+                      action={<AutoCategorizeControl />}
                     />
                     {renderGrid(categorySections.uncategorized)}
                   </section>
@@ -350,15 +351,70 @@ export function Home() {
   );
 }
 
-function SectionHeading({ title, count, muted }: { title: string; count: number; muted?: boolean }) {
+function AutoCategorizeControl() {
+  const { status, start } = useAutoCategorize();
+  if (!status) return null;
+
+  if (status.running || start.isPending) {
+    return (
+      <span className="text-sm text-charcoal opacity-70 flex items-center gap-2">
+        <span className="inline-block animate-spin rounded-full h-3 w-3 border-b-2 border-terracotta" />
+        Categorizing… {status.pending} left
+      </span>
+    );
+  }
+
+  const run = status.lastRun;
+  const summary = run?.finishedAt
+    ? `Last run: ${run.fiction} fiction, ${run.nonfiction} nonfiction, ${run.undetermined} unclear` +
+      (run.failed ? `, ${run.failed} failed` : '')
+    : null;
+
+  if (status.pending > 0) {
+    return (
+      <span className="flex items-center gap-3 text-sm">
+        <button
+          onClick={() => start.mutate()}
+          className="px-3 py-1 rounded-full bg-terracotta text-white hover:bg-terracotta/90 transition-colors"
+          title="Guess fiction/nonfiction from Open Library for every uncategorized book"
+        >
+          Auto-categorize
+        </button>
+        <span className="text-charcoal opacity-60">
+          {status.pending} in your library not yet checked
+        </span>
+        {start.isError && <span className="text-terracotta">Couldn't start: {start.error.message}</span>}
+      </span>
+    );
+  }
+
   return (
-    <div className="flex items-baseline gap-3 mb-4 pb-2 border-b-2 border-soft-peach">
+    <span className="text-sm text-charcoal opacity-60">
+      {summary ? `${summary}. ` : ''}Open Library couldn't tell for these — set them from each book's menu.
+    </span>
+  );
+}
+
+function SectionHeading({
+  title,
+  count,
+  muted,
+  action,
+}: {
+  title: string;
+  count: number;
+  muted?: boolean;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 mb-4 pb-2 border-b-2 border-soft-peach">
       <h2 className={`text-2xl font-bold font-serif ${muted ? 'text-charcoal opacity-70' : 'text-forest-green'}`}>
         {title}
       </h2>
       <span className="text-sm text-charcoal opacity-60">
         {count} {count === 1 ? 'book' : 'books'}
       </span>
+      {action && <div className="sm:ml-auto">{action}</div>}
     </div>
   );
 }
