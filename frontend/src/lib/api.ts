@@ -49,8 +49,10 @@ function transformKeysToCamel(obj: unknown): unknown {
 
 async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const token = getAuthToken();
+  // FormData bodies need the browser to set multipart Content-Type (with boundary)
+  const isFormData = options?.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...options?.headers as Record<string, string>,
   };
 
@@ -208,32 +210,12 @@ export const importAPI = {
       errors: Array<{ title: string; error: string }>;
     };
   }> => {
-    const token = getAuthToken();
     const formData = new FormData();
     formData.append('file', file);
-
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    const response = await fetch(`${API_URL}/api/import/goodreads`, {
+    return fetchAPI('/api/import/goodreads', {
       method: 'POST',
       body: formData,
-      headers,
     });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new APIError(
-        error.error || (response.status === 413
-          ? 'File too large'
-          : `Import failed with status ${response.status}`),
-        response.status
-      );
-    }
-
-    return response.json();
   },
 };
 
@@ -299,16 +281,10 @@ export const authAPI = {
 
   // Login with recovery code
   loginWithRecoveryCode: async (username: string, recoveryCode: string): Promise<AuthResponse> => {
-    const response = await fetch(`${API_URL}/api/auth/login/recovery`, {
+    return fetchAPI<AuthResponse>('/api/auth/login/recovery', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, recoveryCode }),
     });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: 'Login failed' }));
-      throw new Error(error.error || `Login failed with status ${response.status}`);
-    }
-    return response.json();
   },
 
   // List user's passkeys
@@ -347,40 +323,25 @@ export const authAPI = {
 
   // Validate setup token
   validateSetupToken: async (token: string): Promise<{ valid: boolean; username: string; expiresAt: string }> => {
-    const response = await fetch(`${API_URL}/api/auth/setup-token/validate/${token}`);
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: 'Request failed' }));
-      throw new Error(error.error || `Request failed with status ${response.status}`);
-    }
-    return response.json();
+    return fetchAPI<{ valid: boolean; username: string; expiresAt: string }>(
+      `/api/auth/setup-token/validate/${encodeURIComponent(token)}`
+    );
   },
 
   // Get registration options using setup token
   getSetupRegistrationOptions: async (token: string): Promise<PublicKeyCredentialCreationOptionsJSON> => {
-    const response = await fetch(`${API_URL}/api/auth/setup-token/register-options`, {
+    return fetchAPI<PublicKeyCredentialCreationOptionsJSON>('/api/auth/setup-token/register-options', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
     });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: 'Request failed' }));
-      throw new Error(error.error || `Request failed with status ${response.status}`);
-    }
-    return response.json();
   },
 
   // Complete setup with token
   completeSetup: async (token: string, credential: RegistrationResponseJSON, deviceName?: string): Promise<AuthResponse> => {
-    const response = await fetch(`${API_URL}/api/auth/setup-token/register-verify`, {
+    return fetchAPI<AuthResponse>('/api/auth/setup-token/register-verify', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, credential, deviceName }),
     });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: 'Request failed' }));
-      throw new Error(error.error || `Request failed with status ${response.status}`);
-    }
-    return response.json();
   },
 
   // Regenerate recovery codes (invalidates all existing codes)
@@ -398,11 +359,14 @@ export const authAPI = {
   },
 
   // Validate invitation token
+  // Any failure (bad token, network, server error) reads as an invalid invite
   validateInvitation: async (token: string): Promise<{ valid: boolean; expiresAt?: string }> => {
-    const response = await fetch(`${API_URL}/api/auth/invitation/validate/${token}`);
-    if (!response.ok) {
+    try {
+      return await fetchAPI<{ valid: boolean; expiresAt?: string }>(
+        `/api/auth/invitation/validate/${encodeURIComponent(token)}`
+      );
+    } catch {
       return { valid: false };
     }
-    return response.json();
   },
 };
