@@ -10,12 +10,16 @@ export function Import() {
     errors: number;
     details?: any;
   } | null>(null);
+  // Request-level failure (file too large, auth, server down) — distinct from
+  // per-row errors in a completed import
+  const [importError, setImportError] = useState<string | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
     if (selectedFile) {
       setFile(selectedFile);
       setResult(null);
+      setImportError(null);
     }
   };
 
@@ -24,20 +28,13 @@ export function Import() {
 
     setImporting(true);
     setResult(null);
+    setImportError(null);
 
     try {
       const importResult = await importAPI.importGoodreads(file);
       setResult(importResult);
     } catch (error) {
-      setResult({
-        success: false,
-        imported: 0,
-        errors: 1,
-        details: {
-          imported: [],
-          errors: [{ title: 'Import failed', error: error instanceof Error ? error.message : 'Unknown error' }],
-        },
-      });
+      setImportError(error instanceof Error ? error.message : 'Import failed');
     } finally {
       setImporting(false);
     }
@@ -102,6 +99,13 @@ export function Import() {
             >
               {importing ? 'Importing...' : 'Import Books'}
             </button>
+          )}
+
+          {importError && (
+            <div role="alert" className="mt-6 p-4 rounded-2xl bg-soft-peach border-2 border-terracotta">
+              <h3 className="font-semibold font-serif text-forest-green mb-1">Import failed</h3>
+              <p className="text-charcoal">{importError}</p>
+            </div>
           )}
 
           {result && (

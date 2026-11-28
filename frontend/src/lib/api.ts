@@ -224,8 +224,13 @@ export const importAPI = {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: 'Import failed' }));
-      throw new Error(error.error || `Import failed with status ${response.status}`);
+      const error = await response.json().catch(() => ({}));
+      throw new APIError(
+        error.error || (response.status === 413
+          ? 'File too large'
+          : `Import failed with status ${response.status}`),
+        response.status
+      );
     }
 
     return response.json();
