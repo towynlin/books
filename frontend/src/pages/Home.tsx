@@ -4,7 +4,7 @@ import { useBooks } from '../hooks/useBooks';
 import { BookCard } from '../components/BookCard';
 import { DraggableBookList } from '../components/DraggableBookList';
 import { BookSearchBar } from '../components/BookSearchBar';
-import { Book, BookStatus } from '../types/book';
+import { Book, BookCategory, BookStatus } from '../types/book';
 
 function fuzzyMatch(text: string, query: string): boolean {
   const lower = text.toLowerCase();
@@ -46,6 +46,21 @@ const sortOptions: Record<string, { id: SortOption; label: string }[]> = {
     { id: 'author', label: 'Author' },
   ],
 };
+
+type CategoryFilter = 'all' | BookCategory;
+
+const categoryFilterOptions: { id: CategoryFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'fiction', label: 'Fiction' },
+  { id: 'nonfiction', label: 'Nonfiction' },
+];
+
+// Tabs whose lists are long enough to warrant a fiction/nonfiction filter.
+const categoryFilterTabs: ViewTab[] = ['want_to_read', 'read'];
+
+function isCategoryFilter(value: string | null): value is CategoryFilter {
+  return value === 'all' || value === 'fiction' || value === 'nonfiction';
+}
 
 const validTabs: ViewTab[] = ['reading', 'read', 'want_to_read', 'next_up'];
 
@@ -91,6 +106,10 @@ export function Home() {
     return base;
   });
   const [filterText, setFilterText] = useState(() => searchParams.get('q') ?? '');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(() => {
+    const catParam = searchParams.get('cat');
+    return isCategoryFilter(catParam) ? catParam : 'all';
+  });
 
   const statusMap: Record<ViewTab, BookStatus | undefined> = {
     reading: 'reading',
@@ -101,6 +120,9 @@ export function Home() {
 
   const currentSort = sortOptions[activeTab] ? sortBy[activeTab] : undefined;
   const currentDir = sortOptions[activeTab] ? sortDir[activeTab] : undefined;
+  const activeCategory: CategoryFilter = categoryFilterTabs.includes(activeTab)
+    ? categoryFilter
+    : 'all';
 
   // Persist the current view in the URL (replacing history, not adding entries)
   // so browser and in-app back navigation land on the same tab/sort/filter.
@@ -113,10 +135,11 @@ export function Home() {
     if (currentSort) params.set('sort', currentSort);
     if (currentDir) params.set('dir', currentDir);
     if (filterText) params.set('q', filterText);
+    if (activeCategory !== 'all') params.set('cat', activeCategory);
     if (params.toString() !== searchParams.toString()) {
       setSearchParams(params, { replace: true });
     }
-  }, [activeTab, currentSort, currentDir, filterText, searchParams, setSearchParams]);
+  }, [activeTab, currentSort, currentDir, filterText, activeCategory, searchParams, setSearchParams]);
 
   const { data: books, isLoading, error } = useBooks(
     activeTab === 'next_up'
@@ -127,6 +150,32 @@ export function Home() {
   const filteredBooks = useMemo(
     () => books?.filter((book) => bookMatchesFilter(book, filterText)),
     [books, filterText]
+  );
+
+  // When a category is selected, split into matching and uncategorized books.
+  // Array.filter preserves order, so both sections keep the server-side sort.
+  // Books in the other category are hidden entirely.
+  const categorySections = useMemo(() => {
+    if (!filteredBooks || activeCategory === 'all') return null;
+    return {
+      matching: filteredBooks.filter((book) => book.category === activeCategory),
+      uncategorized: filteredBooks.filter((book) => !book.category),
+    };
+  }, [filteredBooks, activeCategory]);
+
+  const visibleCount = categorySections
+    ? categorySections.matching.length + categorySections.uncategorized.length
+    : filteredBooks?.length;
+
+  const activeCategoryLabel =
+    categoryFilterOptions.find((o) => o.id === activeCategory)?.label ?? '';
+
+  const renderGrid = (list: Book[]) => (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {list.map((book) => (
+        <BookCard key={book.id} book={book} onClick={() => navigate(`/books/${book.id}`)} />
+      ))}
+    </div>
   );
 
   const tabs: { id: ViewTab; label: string }[] = [
@@ -180,6 +229,27 @@ export function Home() {
           />
         </div>
 
+        {/* Category Filter */}
+        {categoryFilterTabs.includes(activeTab) && (
+          <div className="mb-4 flex items-center gap-2 text-sm">
+            <span className="text-charcoal opacity-60">Show:</span>
+            {categoryFilterOptions.map((option) => (
+              <button
+                key={option.id}
+                onClick={() => setCategoryFilter(option.id)}
+                aria-pressed={categoryFilter === option.id}
+                className={`px-3 py-1 rounded-full transition-colors ${
+                  categoryFilter === option.id
+                    ? 'bg-terracotta text-white'
+                    : 'bg-soft-peach text-charcoal hover:bg-terracotta/20'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Sort Controls */}
         {sortOptions[activeTab] && (
           <div className="mb-4 flex items-center gap-2 text-sm">
@@ -231,11 +301,11 @@ export function Home() {
             </div>
           )}
 
-          {filteredBooks && filteredBooks.length === 0 && (
+          {filteredBooks && visibleCount === 0 && (
             <div className="text-center py-12">
               <p className="text-charcoal text-lg font-medium">No books found</p>
               <p className="text-charcoal opacity-60 text-sm mt-2">
-                {filterText
+                {filterText || activeCategory !== 'all'
                   ? 'No books match your filter'
                   : activeTab === 'next_up'
                     ? 'Add books to your next-up list to see them here'
@@ -244,19 +314,51 @@ export function Home() {
             </div>
           )}
 
-          {filteredBooks && filteredBooks.length > 0 && (
+          {filteredBooks && !!visibleCount && (
             activeTab === 'next_up' ? (
               <DraggableBookList books={filteredBooks} onBookClick={(id) => navigate(`/books/${id}`)} />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredBooks.map((book) => (
-                  <BookCard key={book.id} book={book} onClick={() => navigate(`/books/${book.id}`)} />
-                ))}
+            ) : categorySections ? (
+              <div className="space-y-10">
+                <section>
+                  <SectionHeading title={activeCategoryLabel} count={categorySections.matching.length} />
+                  {categorySections.matching.length > 0 ? (
+                    renderGrid(categorySections.matching)
+                  ) : (
+                    <p className="text-charcoal opacity-60 text-sm">
+                      No {activeCategoryLabel.toLowerCase()} books here yet.
+                    </p>
+                  )}
+                </section>
+                {categorySections.uncategorized.length > 0 && (
+                  <section>
+                    <SectionHeading
+                      title="Uncategorized"
+                      count={categorySections.uncategorized.length}
+                      muted
+                    />
+                    {renderGrid(categorySections.uncategorized)}
+                  </section>
+                )}
               </div>
+            ) : (
+              renderGrid(filteredBooks)
             )
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function SectionHeading({ title, count, muted }: { title: string; count: number; muted?: boolean }) {
+  return (
+    <div className="flex items-baseline gap-3 mb-4 pb-2 border-b-2 border-soft-peach">
+      <h2 className={`text-2xl font-bold font-serif ${muted ? 'text-charcoal opacity-70' : 'text-forest-green'}`}>
+        {title}
+      </h2>
+      <span className="text-sm text-charcoal opacity-60">
+        {count} {count === 1 ? 'book' : 'books'}
+      </span>
     </div>
   );
 }
