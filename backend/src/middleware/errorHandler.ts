@@ -76,7 +76,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
   }
   const { status, error } = toErrorResponse(err);
   if (status >= 500) {
-    console.error(`Unhandled error on ${req.method} ${req.originalUrl}:`, err);
+    console.error('Unhandled error on %s %s:', req.method, req.originalUrl, err);
   }
   res.status(status).json({ error });
 }
