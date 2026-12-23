@@ -27,7 +27,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "pg": "^8.13.1",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.18.2",
     "zod": "^4.6.6"
   },
   "devDependencies": {
